@@ -87,6 +87,23 @@ def _json_post(url: str, body: dict[str, Any], token: str | None = None) -> tupl
     return status, parsed
 
 
+def _content_to_str(content: Any) -> str:
+    """Normalise la réponse du modèle : chaîne ou liste de blocs de contenu."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for part in content:
+            if isinstance(part, str):
+                parts.append(part)
+            elif isinstance(part, dict):
+                parts.append(str(part.get("text", "")))
+            else:
+                parts.append(str(getattr(part, "text", "") or ""))
+        return "".join(parts)
+    return str(content or "")
+
+
 # --- Activités (toutes les entrées/sorties ici, et seulement ici) ---
 
 
@@ -134,7 +151,12 @@ Réponds uniquement par l'objet JSON."""
         messages=[{"role": "user", "content": prompt}],
         response_format={"type": "json_object"},
     )
-    content = response.choices[0].message.content or "{}"
+    content = _content_to_str(response.choices[0].message.content).strip()
+    if content.startswith("```"):
+        content = content.split("```")[1]
+        if content.startswith("json"):
+            content = content[4:]
+        content = content.strip()
     draft = json.loads(content)
     posts = validate_posts([str(post) for post in draft.get("posts", [])])
     if "LIEN_NOTION" not in posts[-1]:
@@ -236,3 +258,4 @@ class BriefingWorkflow:
         notion_url = await create_notion_page(draft["notion_title"], draft["notion_markdown"])
         post_urls = await post_bluesky_thread(draft["posts"], notion_url)
         return BriefingResult(theme=draft["theme"], notion_url=notion_url, post_urls=post_urls)
+
